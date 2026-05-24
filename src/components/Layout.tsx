@@ -24,9 +24,9 @@ export default function Layout() {
   return (
     <div className="min-h-screen flex">
       {!onHome && (
-        <aside className="w-64 shrink-0 border-r border-[var(--color-line)] bg-[var(--color-bg-2)] p-4 overflow-y-auto">
+        <aside className="w-64 shrink-0 border-r border-[var(--color-line)] bg-[var(--color-panel)] p-4 overflow-y-auto">
           <Link to="/" className="flex items-center gap-2 mb-6 group">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-teal-400 to-sky-500 grid place-items-center font-bold text-zinc-900">φ</div>
+            <div className="w-8 h-8 rounded-md bg-[var(--color-accent)] grid place-items-center font-bold text-white">φ</div>
             <div>
               <div className="font-semibold text-sm">physics-miet</div>
               <div className="text-[10px] text-[var(--color-muted)]">живая физика</div>
@@ -36,8 +36,10 @@ export default function Layout() {
             {SIMS.map(s => (
               <NavLink key={s.path} to={s.path}
                 className={({isActive}) =>
-                  "block px-3 py-2 rounded-lg text-sm transition " +
-                  (isActive ? "bg-[var(--color-panel-2)] text-[var(--color-accent)] border border-[var(--color-line)]" : "text-[var(--color-muted)] hover:text-white hover:bg-[var(--color-panel)]")
+                  "block px-3 py-2 rounded-md text-sm transition " +
+                  (isActive
+                    ? "bg-[var(--color-panel-2)] text-[var(--color-accent)] border border-[var(--color-line)] font-medium"
+                    : "text-[var(--color-text)] hover:bg-[var(--color-panel-2)]")
                 }>
                 {s.title}
               </NavLink>

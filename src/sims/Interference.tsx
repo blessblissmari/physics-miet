@@ -1,113 +1,121 @@
 import { useRef, useState } from "react";
 import SimShell, { Slider, Toggle } from "../components/SimShell";
 import { useCanvas } from "../hooks/useAnimationFrame";
+import { C, label, hud } from "../lib/draw";
 
 export default function Interference() {
-  const [d, setD] = useState(120);
+  const [d, setD] = useState(140);
   const [lambda, setLambda] = useState(60);
   const [running, setRunning] = useState(true);
   const [showNodes, setShowNodes] = useState(true);
+
+  const params = useRef({ d, lambda, running, showNodes });
+  params.current = { d, lambda, running, showNodes };
+
   const time = useRef(0);
 
   const ref = useCanvas((ctx, w, h, dt) => {
-    if (running) time.current += dt;
+    const p = params.current;
+    if (p.running) time.current += dt;
     const t = time.current;
-    const s1 = { x: w/2 - d/2, y: h/2 };
-    const s2 = { x: w/2 + d/2, y: h/2 };
-    const k = 2*Math.PI/lambda;
+
+    const s1 = { x: w / 2 - p.d / 2, y: h / 2 };
+    const s2 = { x: w / 2 + p.d / 2, y: h / 2 };
+    const k = (2 * Math.PI) / p.lambda;
     const omega = 6;
 
-    // wave field via imageData
-    const id = ctx.createImageData(w,h);
-    const buf = id.data;
-    for (let y=0; y<h; y+=2){
-      for (let x=0; x<w; x+=2){
-        const r1 = Math.hypot(x-s1.x, y-s1.y) + 1;
-        const r2 = Math.hypot(x-s2.x, y-s2.y) + 1;
-        const a1 = Math.cos(k*r1 - omega*t)/Math.sqrt(r1)*8;
-        const a2 = Math.cos(k*r2 - omega*t)/Math.sqrt(r2)*8;
-        const amp = (a1 + a2) * 0.5;
-        const v = Math.max(-1, Math.min(1, amp));
-        const r = v > 0 ? 255*v : 0;
-        const b = v < 0 ? -255*v*0.7 : 0;
-        const g_ = Math.abs(v)*180;
-        for (let dy=0; dy<2; dy++) for (let dx=0; dx<2; dx++){
-          const i = ((y+dy)*w + (x+dx))*4;
-          buf[i] = r*0.5;
-          buf[i+1] = g_;
-          buf[i+2] = 80 + b;
-          buf[i+3] = 200;
+    const id = ctx.createImageData(w, h);
+    const data = id.data;
+    const step = 2;
+    for (let y = 0; y < h; y += step) {
+      for (let x = 0; x < w; x += step) {
+        const r1 = Math.hypot(x - s1.x, y - s1.y);
+        const r2 = Math.hypot(x - s2.x, y - s2.y);
+        const A = (Math.cos(k * r1 - omega * t) / Math.max(1, Math.sqrt(r1) * 0.2))
+                + (Math.cos(k * r2 - omega * t) / Math.max(1, Math.sqrt(r2) * 0.2));
+        // map A in roughly [-2, 2] to color: schoolbook style — light cream to blue (positive) / orange-red (negative)
+        const v = Math.max(-1, Math.min(1, A * 0.55));
+        let r = 250, g = 250, b = 242;
+        if (v > 0) { // blue crest
+          r = 250 - v * 200; g = 250 - v * 110; b = 242 + v * 13;
+        } else { // red trough
+          const vv = -v;
+          r = 250; g = 250 - vv * 180; b = 242 - vv * 200;
+        }
+        for (let dy = 0; dy < step && y + dy < h; dy++) {
+          for (let dx = 0; dx < step && x + dx < w; dx++) {
+            const i = ((y + dy) * w + (x + dx)) * 4;
+            data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
+          }
         }
       }
     }
-    ctx.fillStyle="#06080e"; ctx.fillRect(0,0,w,h);
     ctx.putImageData(id, 0, 0);
 
-    // nodal lines (where r2-r1 = (n+0.5)λ → destructive)
-    if (showNodes) {
-      ctx.strokeStyle="rgba(255,255,255,0.4)"; ctx.lineWidth=1; ctx.setLineDash([3,3]);
-      for (let n=-5; n<=5; n++){
-        const path = nodalPath(s1, s2, (n+0.5)*lambda, w, h);
-        if (path.length<2) continue;
+    // nodal lines: where r1 − r2 = (n+½)λ
+    if (p.showNodes) {
+      ctx.strokeStyle = "rgba(40,40,40,0.35)"; ctx.lineWidth = 1;
+      for (let n = -8; n <= 8; n++) {
+        const c = (n + 0.5) * p.lambda;
+        if (Math.abs(c) > p.d) continue;
+        // hyperbola with foci s1,s2: parametric in screen coords
+        const a = c / 2;
+        const cf = p.d / 2;
+        const b2 = cf * cf - a * a;
+        if (b2 <= 0) continue;
+        const bp = Math.sqrt(b2);
         ctx.beginPath();
-        for (let i=0;i<path.length;i++){
-          if (i===0) ctx.moveTo(path[i].x, path[i].y);
-          else ctx.lineTo(path[i].x, path[i].y);
+        let first = true;
+        for (let yy = -h; yy <= h; yy += 4) {
+          const xx = a * Math.sqrt(1 + (yy * yy) / (bp * bp));
+          for (const sgn of [-1, 1]) {
+            const px = w / 2 + sgn * xx;
+            const py = h / 2 + yy;
+            if (px < 0 || px > w || py < 0 || py > h) continue;
+            if (first) { ctx.moveTo(px, py); first = false; } else ctx.lineTo(px, py);
+          }
         }
         ctx.stroke();
       }
-      ctx.setLineDash([]);
     }
 
     // sources
     for (const s of [s1, s2]) {
-      const rg = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, 18);
-      rg.addColorStop(0,"#fff"); rg.addColorStop(1,"transparent");
-      ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(s.x,s.y,18,0,7); ctx.fill();
-      ctx.fillStyle="#fbbf24"; ctx.beginPath(); ctx.arc(s.x,s.y,5,0,7); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(s.x, s.y, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = C.ink;
+      ctx.beginPath(); ctx.arc(s.x, s.y, 2, 0, Math.PI * 2); ctx.fill();
     }
+    label(ctx, "S₁", s1.x - 14, s1.y - 12, { size: 11, color: C.ink, bold: true });
+    label(ctx, "S₂", s2.x + 8, s2.y - 12, { size: 11, color: C.ink, bold: true });
 
-    // HUD
-    ctx.fillStyle="rgba(13,17,28,0.7)"; ctx.fillRect(14,14,240,68);
-    ctx.strokeStyle="rgba(94,234,212,0.3)"; ctx.strokeRect(14,14,240,68);
-    ctx.fillStyle="#5eead4"; ctx.font="11px monospace";
-    ctx.fillText(`d = ${d} px, λ = ${lambda} px`, 22, 34);
-    ctx.fillText(`max: r₂−r₁ = nλ`, 22, 52);
-    ctx.fillText(`min: r₂−r₁ = (n+½)λ`, 22, 70);
-  }, [d, lambda, running, showNodes]);
+    hud(ctx, 14, 14, [
+      `d = ${p.d.toFixed(0)} px`,
+      `λ = ${p.lambda.toFixed(0)} px`,
+      `d/λ = ${(p.d / p.lambda).toFixed(2)}`,
+      `узлы: r₁−r₂ = (n+½)λ`,
+    ]);
+  });
 
   return (
-    <SimShell title="Интерференция двух волн" subtitle="Сферические волны от двух когерентных источников"
-      controls={<>
-        <div className="flex gap-2">
-          <button className="btn btn-primary flex-1" onClick={()=>setRunning(r=>!r)}>{running?"Пауза":"Пуск"}</button>
-        </div>
-        <Slider label="Расстояние между источниками d" value={d} min={20} max={300} step={2} unit=" px" onChange={setD}/>
-        <Slider label="Длина волны λ" value={lambda} min={20} max={120} step={1} unit=" px" onChange={setLambda}/>
-        <Toggle label="Узловые линии" value={showNodes} onChange={setShowNodes}/>
-      </>}
+    <SimShell
+      title="Интерференция волн"
+      subtitle="Поле двух точечных источников"
+      controls={
+        <>
+          <button className="btn btn-primary w-full" onClick={() => setRunning(r => !r)}>{running ? "Пауза" : "Пуск"}</button>
+          <Slider label="Расстояние d" value={d} min={20} max={400} step={2} unit=" px" onChange={setD} />
+          <Slider label="Длина волны λ" value={lambda} min={20} max={140} step={2} unit=" px" onChange={setLambda} />
+          <Toggle label="Узловые линии" value={showNodes} onChange={setShowNodes} />
+        </>
+      }
       formulas={<>
-        <div>конструктив: Δ = nλ</div>
-        <div>деструктив: Δ = (n+½)λ</div>
+        <div>усиление: r₁ − r₂ = nλ</div>
+        <div>гашение: r₁ − r₂ = (n + ½)λ</div>
       </>}
-      description="Яркие полосы — где волны складываются в фазе. Тёмные — в противофазе. Расстояние между ними зависит от λ и d."
+      description="Две сферические волны от S₁ и S₂. Синие гребни и красные впадины складываются; пунктирные линии — узлы (полное гашение)."
     >
       <canvas ref={ref} className="w-full h-full block" />
     </SimShell>
   );
-}
-
-function nodalPath(s1:{x:number;y:number}, s2:{x:number;y:number}, delta:number, w:number, h:number){
-  const pts:{x:number;y:number}[] = [];
-  for (let y=0; y<h; y+=4){
-    let lastSign = 0, lastX = 0;
-    for (let x=0; x<w; x+=4){
-      const f = Math.hypot(x-s2.x,y-s2.y) - Math.hypot(x-s1.x,y-s1.y) - delta;
-      const sgn = Math.sign(f);
-      if (lastSign !== 0 && sgn !== lastSign) pts.push({x:(x+lastX)/2, y});
-      lastSign = sgn; lastX = x;
-    }
-  }
-  pts.sort((a,b)=>a.y-b.y);
-  return pts;
 }

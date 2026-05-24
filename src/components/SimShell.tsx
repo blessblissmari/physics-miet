@@ -22,7 +22,7 @@ export default function SimShell({ title, subtitle, description, formulas, contr
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
-        <div className="canvas-wrap glow aspect-[16/10] min-h-[420px]">
+        <div className="canvas-wrap aspect-[16/10] min-h-[420px]">
           {children}
         </div>
         <aside className="panel p-4 space-y-4">
@@ -33,7 +33,7 @@ export default function SimShell({ title, subtitle, description, formulas, contr
           {formulas && (
             <div className="pt-3 border-t border-[var(--color-line)]">
               <div className="text-xs uppercase tracking-wider text-[var(--color-muted)] mb-2">Формулы</div>
-              <div className="text-sm font-mono text-[var(--color-accent)] space-y-1">{formulas}</div>
+              <div className="text-sm font-mono text-[var(--color-text)] space-y-1">{formulas}</div>
             </div>
           )}
           {description && (
@@ -55,7 +55,7 @@ export function Slider({ label, value, min, max, step=0.01, unit="", onChange }:
     <div>
       <div className="flex justify-between text-xs mb-1">
         <span className="text-[var(--color-muted)]">{label}</span>
-        <span className="font-mono text-[var(--color-accent)]">{value.toFixed(step < 1 ? 2 : 0)}{unit}</span>
+        <span className="font-mono text-[var(--color-text)]">{value.toFixed(step < 1 ? 2 : 0)}{unit}</span>
       </div>
       <input type="range" min={min} max={max} step={step} value={value} onChange={e=>onChange(parseFloat(e.target.value))} />
     </div>
@@ -68,7 +68,7 @@ export function Toggle({ label, value, onChange }:{ label:string; value:boolean;
       <span className="text-[var(--color-muted)]">{label}</span>
       <span
         onClick={()=>onChange(!value)}
-        className={"w-9 h-5 rounded-full relative transition " + (value ? "bg-teal-500" : "bg-[var(--color-line)]")}>
+        className={"w-9 h-5 rounded-full relative transition " + (value ? "bg-[var(--color-accent)]" : "bg-[var(--color-line)]")}>
         <span className={"absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all " + (value ? "left-[18px]" : "left-0.5")}/>
       </span>
     </label>

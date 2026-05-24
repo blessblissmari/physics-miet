@@ -1,121 +1,110 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import SimShell, { Slider } from "../components/SimShell";
 import { useCanvas } from "../hooks/useAnimationFrame";
+import { C, clear, grid, hatched, ball, label, hud } from "../lib/draw";
 
 export default function NewtonCradle() {
   const [N, setN] = useState(5);
   const [pulled, setPulled] = useState(1);
   const [angle0, setAngle0] = useState(45);
-  const [damp, setDamp] = useState(0.005);
+  const [damp, setDamp] = useState(0.003);
   const [g, setG] = useState(9.81);
   const [running, setRunning] = useState(true);
-  const balls = useRef<{theta:number; omega:number}[]>([]);
-  const initialized = useRef(false);
 
-  const init = () => {
-    balls.current = Array.from({length: N}, (_,i) => ({
-      theta: i < pulled ? -angle0*Math.PI/180 : 0, omega: 0,
+  const params = useRef({ damp, g, running, N });
+  params.current = { damp, g, running, N };
+
+  const balls = useRef<{ theta: number; omega: number }[]>([]);
+
+  const initBalls = (n: number, pulledCount: number, ang: number) => {
+    balls.current = Array.from({ length: n }, (_, i) => ({
+      theta: i < pulledCount ? -ang * Math.PI / 180 : 0,
+      omega: 0,
     }));
-    initialized.current = true;
   };
-  if (!initialized.current) init();
 
-  const reset = () => { init(); };
+  useEffect(() => { initBalls(N, pulled, angle0); }, [N, pulled, angle0]);
 
   const ref = useCanvas((ctx, w, h, dt) => {
-    if (balls.current.length !== N) init();
-    ctx.fillStyle="#06080e"; ctx.fillRect(0,0,w,h);
+    const p = params.current;
+    clear(ctx, w, h);
+    grid(ctx, w, h, 40);
 
-    const L = 1.2;
-    const cy = h*0.15;
-    const r = 22;
-    const spacing = r*2 + 2;
-    const totalW = (N-1)*spacing;
-    const x0 = w/2 - totalW/2;
+    const n = balls.current.length;
+    const ballR = Math.min(20, (w * 0.7) / (n * 2.4));
+    const spacing = ballR * 2 + 1;
+    const startX = w / 2 - spacing * (n - 1) / 2;
+    const ceilY = 50;
+    const L = 180;
 
-    if (running) {
-      const sub = 12;
-      for (let it=0; it<sub; it++){
-        const ddt = dt/sub;
-        // step each ball as pendulum
+    hatched(ctx, startX - 30, 16, spacing * (n - 1) + 60, 14, "bottom");
+
+    if (p.running) {
+      const sub = 8;
+      for (let i = 0; i < sub; i++) {
+        const ddt = dt / sub;
         for (const b of balls.current) {
-          const a = -(g/L)*Math.sin(b.theta) - damp*b.omega;
-          b.omega += a*ddt;
-          b.theta += b.omega*ddt;
+          const a = -(p.g / (L / 60)) * Math.sin(b.theta) - p.damp * b.omega;
+          b.omega += a * ddt; b.theta += b.omega * ddt;
         }
-        // collisions between neighbors (Newton's cradle: 1:1 swap of velocities when touching with closing relative velocity)
-        for (let i=0;i<N-1;i++){
-          const b1 = balls.current[i], b2 = balls.current[i+1];
-          // positions along x at bottom of arc
-          const x1 = x0 + i*spacing + Math.sin(b1.theta)*L*200;
-          const x2 = x0 + (i+1)*spacing + Math.sin(b2.theta)*L*200;
-          const gap = x2 - x1;
-          const v1 = b1.omega*L*200*Math.cos(b1.theta);
-          const v2 = b2.omega*L*200*Math.cos(b2.theta);
-          if (gap < r*2 && v1 > v2) {
-            // exchange omegas (equal mass elastic)
-            const tmp = b1.omega; b1.omega = b2.omega; b2.omega = tmp;
-            // separate
-            const overlap = (r*2 - gap)/2;
-            b1.theta -= overlap/(L*200);
-            b2.theta += overlap/(L*200);
+        // collisions: when adjacent balls touch and moving toward each other → swap velocities (elastic equal masses)
+        for (let j = 0; j < n - 1; j++) {
+          const a = balls.current[j], bb = balls.current[j + 1];
+          const xa = Math.sin(a.theta), xb = Math.sin(bb.theta);
+          // approximate horizontal positions vs spacing
+          const dx = (startX + (j + 1) * spacing + xb * L) - (startX + j * spacing + xa * L);
+          if (dx <= ballR * 2 && (a.omega - bb.omega) > 0) {
+            const t = a.omega; a.omega = bb.omega; bb.omega = t;
           }
         }
       }
     }
 
-    // ceiling beam
-    ctx.fillStyle="#2a3142"; ctx.strokeStyle="#5eead4";
-    ctx.fillRect(x0-30, cy-12, totalW+60, 10);
-    ctx.strokeRect(x0-30, cy-12, totalW+60, 10);
-
-    // strings + balls
-    for (let i=0;i<N;i++){
+    for (let i = 0; i < n; i++) {
       const b = balls.current[i];
-      const ax = x0 + i*spacing;
-      const bx = ax + Math.sin(b.theta)*L*200;
-      const by = cy + Math.cos(b.theta)*L*200;
-      // V-strings
-      ctx.strokeStyle="#5eead4"; ctx.lineWidth=1;
-      ctx.beginPath(); ctx.moveTo(ax-10, cy); ctx.lineTo(bx,by); ctx.moveTo(ax+10, cy); ctx.lineTo(bx,by); ctx.stroke();
-      // ball with chrome
-      const grd = ctx.createRadialGradient(bx-r*0.4, by-r*0.4, 2, bx, by, r);
-      grd.addColorStop(0,"#fff"); grd.addColorStop(0.4,"#cbd5e1"); grd.addColorStop(1,"#475569");
-      ctx.fillStyle=grd; ctx.beginPath(); ctx.arc(bx,by,r,0,7); ctx.fill();
-      ctx.strokeStyle="rgba(0,0,0,0.5)"; ctx.stroke();
-      // highlight
-      ctx.fillStyle="rgba(255,255,255,0.6)"; ctx.beginPath(); ctx.arc(bx-r*0.4, by-r*0.5, r*0.2, 0, 7); ctx.fill();
+      const px = startX + i * spacing;
+      const bx = px + Math.sin(b.theta) * L;
+      const by = ceilY + Math.cos(b.theta) * L;
+      // string
+      ctx.strokeStyle = C.rope; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(px, ceilY); ctx.lineTo(bx, by); ctx.stroke();
+      ball(ctx, bx, by, ballR, "#c0c4ce", C.ink);
+      // highlight gives metallic look
+      ctx.fillStyle = "rgba(255,255,255,0.55)";
+      ctx.beginPath(); ctx.arc(bx - ballR * 0.4, by - ballR * 0.4, ballR * 0.3, 0, Math.PI * 2); ctx.fill();
     }
 
-    // HUD
-    const totalE = balls.current.reduce((s,b)=> s + 0.5*L*L*b.omega**2 + g*L*(1-Math.cos(b.theta)), 0);
-    const totalP = balls.current.reduce((s,b)=> s + b.omega*L*Math.cos(b.theta), 0);
-    ctx.fillStyle="rgba(13,17,28,0.7)"; ctx.fillRect(14,14,220,60);
-    ctx.strokeStyle="rgba(94,234,212,0.3)"; ctx.strokeRect(14,14,220,60);
-    ctx.fillStyle="#5eead4"; ctx.font="11px monospace";
-    ctx.fillText(`E_общ ≈ ${totalE.toFixed(3)} Дж/кг`, 22, 34);
-    ctx.fillText(`p_общ ≈ ${totalP.toFixed(3)}`, 22, 52);
-    ctx.fillText(`шары: ${N}, отведено: ${pulled}`, 22, 70);
-  }, [N, pulled, g, damp, running]);
+    let P = 0, E = 0;
+    for (const b of balls.current) { P += b.omega; E += 0.5 * b.omega ** 2 + p.g * (L / 60) * (1 - Math.cos(b.theta)); }
+    hud(ctx, 14, 14, [
+      `N = ${n}`,
+      `p_total ≈ ${P.toFixed(3)}`,
+      `E_total ≈ ${E.toFixed(3)}`,
+    ]);
+    label(ctx, "сохранение импульса и энергии при упругих ударах", 14, h - 14, { size: 11, color: C.inkSoft });
+  });
 
   return (
-    <SimShell title="Маятник Ньютона" subtitle="Сохранение импульса и энергии в цепочке"
-      controls={<>
-        <div className="flex gap-2">
-          <button className="btn btn-primary flex-1" onClick={()=>setRunning(r=>!r)}>{running?"Пауза":"Пуск"}</button>
-          <button className="btn" onClick={reset}>Сброс</button>
-        </div>
-        <Slider label="Число шаров N" value={N} min={3} max={9} step={1} onChange={v=>{setN(Math.round(v));}}/>
-        <Slider label="Отвести шаров" value={pulled} min={1} max={Math.max(1,N-1)} step={1} onChange={v=>setPulled(Math.round(v))}/>
-        <Slider label="Угол отвода" value={angle0} min={5} max={60} step={1} unit="°" onChange={setAngle0}/>
-        <Slider label="Затухание γ" value={damp} min={0} max={0.05} step={0.001} onChange={setDamp}/>
-        <Slider label="g" value={g} min={1} max={25} step={0.1} unit=" м/с²" onChange={setG}/>
-      </>}
+    <SimShell
+      title="Маятник Ньютона"
+      subtitle="Цепочка упругих столкновений"
+      controls={
+        <>
+          <button className="btn btn-primary w-full" onClick={() => initBalls(N, pulled, angle0)}>Запуск</button>
+          <Slider label="Количество шаров N" value={N} min={3} max={7} step={1} onChange={(v) => setN(Math.round(v))} />
+          <Slider label="Поднято шаров" value={pulled} min={1} max={Math.max(1, N - 1)} step={1} onChange={(v) => setPulled(Math.round(v))} />
+          <Slider label="Угол подъёма" value={angle0} min={10} max={70} step={1} unit="°" onChange={setAngle0} />
+          <Slider label="Затухание" value={damp} min={0} max={0.05} step={0.001} onChange={setDamp} />
+          <Slider label="Гравитация g" value={g} min={1} max={25} step={0.1} unit=" м/с²" onChange={setG} />
+          <button className="btn w-full" onClick={() => setRunning(r => !r)}>{running ? "Пауза" : "Пуск"}</button>
+        </>
+      }
       formulas={<>
-        <div>Σpᵢ = const · ΣEᵢ ≈ const</div>
-        <div>при равных массах столкновение ⇔ обмен скоростями</div>
+        <div>m₁v₁ = m₁v₁' + m₂v₂' (импульс)</div>
+        <div>½m₁v₁² = ½m₁v₁'² + ½m₂v₂'² (энергия)</div>
+        <div>⟹ при m₁ = m₂: v₁' = 0, v₂' = v₁</div>
       </>}
-      description="Отведи 1 шар — улетит 1. Отведи 2 — улетят 2. Так работают сразу два закона сохранения."
+      description="Поднимите 1, 2 или 3 шара — увидите, как ровно столько же выскакивает с другой стороны."
     >
       <canvas ref={ref} className="w-full h-full block" />
     </SimShell>

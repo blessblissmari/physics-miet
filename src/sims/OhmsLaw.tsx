@@ -1,133 +1,151 @@
 import { useRef, useState } from "react";
 import SimShell, { Slider } from "../components/SimShell";
 import { useCanvas } from "../hooks/useAnimationFrame";
+import { C, clear, label, hud } from "../lib/draw";
 
 export default function OhmsLaw() {
   const [U, setU] = useState(12);
   const [R, setR] = useState(4);
   const [running, setRunning] = useState(true);
-  const electrons = useRef<{p:number}[]>(Array.from({length: 40}, (_,i)=>({p: i/40})));
 
-  const I = U/R;
-  const P = U*I;
+  const params = useRef({ U, R, running });
+  params.current = { U, R, running };
+
+  // electrons travelling around the loop, parametrized by p ∈ [0,1]
+  const electrons = useRef<number[]>(Array.from({ length: 30 }, (_, i) => i / 30));
 
   const ref = useCanvas((ctx, w, h, dt) => {
-    ctx.fillStyle="#06080e"; ctx.fillRect(0,0,w,h);
+    const p = params.current;
+    clear(ctx, w, h);
 
-    // circuit rectangle path
     const pad = 80;
-    const x1 = pad, x2 = w-pad;
-    const y1 = pad, y2 = h-pad;
+    const x1 = pad, x2 = w - pad;
+    const y1 = pad, y2 = h - pad;
 
-    // wire
-    ctx.strokeStyle="#5eead4"; ctx.lineWidth=4;
-    ctx.beginPath();
-    ctx.moveTo(x1,y1); ctx.lineTo(x2,y1); ctx.lineTo(x2,y2); ctx.lineTo(x1,y2); ctx.closePath();
-    ctx.stroke();
+    const I = p.U / Math.max(p.R, 0.01);
+    const P = p.U * I;
+    const speed = Math.min(Math.abs(I) * 0.05, 1.2) * (I >= 0 ? 1 : -1);
 
-    // battery on left side
-    const by = (y1+y2)/2;
-    ctx.fillStyle="#06080e"; ctx.fillRect(x1-14,by-30,28,60);
-    ctx.strokeStyle="#5eead4"; ctx.strokeRect(x1-14,by-30,28,60);
-    ctx.fillStyle="#fbbf24"; ctx.fillRect(x1-10,by-26,20,12);
-    ctx.fillStyle="#5eead4"; ctx.font="bold 14px monospace"; ctx.textAlign="center";
-    ctx.fillText("+", x1, by-16);
-    ctx.fillStyle="#fb7185"; ctx.fillText("−", x1, by+30);
-    ctx.fillStyle="#fff"; ctx.font="11px monospace";
-    ctx.fillText(`${U.toFixed(1)} В`, x1, by+50);
-    ctx.textAlign="start";
-
-    // resistor on right
-    const rx = x2;
-    ctx.fillStyle="#06080e"; ctx.fillRect(rx-15, by-40, 30, 80);
-    ctx.strokeStyle="#fb7185"; ctx.lineWidth=2;
-    ctx.beginPath();
-    let zx = rx-12, zy = by-40;
-    ctx.moveTo(zx,zy);
-    for (let i=0;i<8;i++){
-      zy += 10;
-      zx = rx + (i%2===0 ? 12 : -12);
-      ctx.lineTo(zx,zy);
-    }
-    ctx.lineTo(rx, by+40);
-    ctx.stroke();
-    ctx.fillStyle="#fb7185"; ctx.font="11px monospace"; ctx.textAlign="center";
-    ctx.fillText(`${R.toFixed(1)} Ω`, rx, by+58);
-    ctx.textAlign="start";
-
-    // ammeter on top
-    const ax = (x1+x2)/2, ay = y1;
-    ctx.fillStyle="#06080e"; ctx.beginPath(); ctx.arc(ax,ay,22,0,7); ctx.fill();
-    ctx.strokeStyle="#5eead4"; ctx.stroke();
-    ctx.fillStyle="#fbbf24"; ctx.font="bold 11px monospace"; ctx.textAlign="center";
-    ctx.fillText("A", ax, ay+4);
-    ctx.fillStyle="#fff"; ctx.font="10px monospace";
-    ctx.fillText(`${I.toFixed(2)} А`, ax, ay-30); ctx.textAlign="start";
-
-    // electrons travel along loop
-    const speed = Math.min(I*0.05, 1);
-    if (running) {
-      for (const e of electrons.current) {
-        e.p = (e.p + speed*dt*0.6) % 1;
+    if (p.running) {
+      for (let i = 0; i < electrons.current.length; i++) {
+        electrons.current[i] = (electrons.current[i] + speed * dt + 1) % 1;
       }
     }
 
-    // perimeter path point
-    const perim = (x2-x1)*2 + (y2-y1)*2;
-    const pos = (p:number) => {
-      let d = p*perim;
-      if (d < x2-x1) return {x: x1+d, y: y1};
-      d -= (x2-x1);
-      if (d < y2-y1) return {x: x2, y: y1+d};
-      d -= (y2-y1);
-      if (d < x2-x1) return {x: x2-d, y: y2};
-      d -= (x2-x1);
-      return {x: x1, y: y2-d};
+    // resistor heat (visible glow + brown intensity)
+    const heat = Math.min(1, P / 60);
+    const resistorY = y1;
+    const rx1 = x1 + 80, rx2 = x2 - 80;
+
+    // wires
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1); ctx.lineTo(rx1, y1);
+    ctx.moveTo(rx2, y1); ctx.lineTo(x2, y1);
+    ctx.lineTo(x2, y2);
+    ctx.lineTo(x1, y2);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+
+    // resistor zigzag with heat tint
+    const rr = 18;
+    const heatColor = `rgb(${180 + heat * 70}, ${130 - heat * 80}, ${60 - heat * 50})`;
+    ctx.strokeStyle = heatColor; ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(rx1, y1);
+    const segs = 7;
+    for (let i = 0; i < segs; i++) {
+      const xi = rx1 + ((rx2 - rx1) / segs) * (i + 0.5);
+      ctx.lineTo(xi, y1 + (i % 2 === 0 ? -rr : rr));
+    }
+    ctx.lineTo(rx2, y1);
+    ctx.stroke();
+    label(ctx, `R = ${p.R.toFixed(2)} Ом`, (rx1 + rx2) / 2, resistorY - 30, { size: 12, bold: true, align: "center", color: C.ink });
+
+    // battery on bottom side
+    const bx = (x1 + x2) / 2;
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(bx - 16, y2 - 16); ctx.lineTo(bx - 16, y2 + 16);
+    ctx.stroke();
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(bx + 16, y2 - 10); ctx.lineTo(bx + 16, y2 + 10);
+    ctx.stroke();
+    label(ctx, "+", bx + 16, y2 - 16, { size: 14, bold: true, align: "center", color: C.red });
+    label(ctx, "−", bx - 16, y2 - 16, { size: 14, bold: true, align: "center", color: C.blue });
+    label(ctx, `U = ${p.U.toFixed(1)} В`, bx, y2 + 36, { size: 12, bold: true, align: "center" });
+
+    // electrons along the rectangle loop
+    const perim = 2 * ((x2 - x1) + (y2 - y1));
+    const segLens = [x2 - x1, y2 - y1, x2 - x1, y2 - y1];
+    const posAt = (s: number) => {
+      let acc = 0;
+      // top: x1..x2 at y1 (current direction: + terminal pushes current. Conventional current flows
+      // from + (right of battery) up the right wire, across top right→left, down left wire, across bottom)
+      // We'll route electrons on the top going right→left for visual
+      if (s < segLens[0]) return { x: x2 - s, y: y1, ax: -1, ay: 0 };
+      acc += segLens[0];
+      if (s < acc + segLens[1]) return { x: x1, y: y1 + (s - acc), ax: 0, ay: 1 };
+      acc += segLens[1];
+      if (s < acc + segLens[2]) return { x: x1 + (s - acc), y: y2, ax: 1, ay: 0 };
+      acc += segLens[2];
+      return { x: x2, y: y2 - (s - acc), ax: 0, ay: -1 };
     };
-    for (const e of electrons.current){
-      const p = pos(e.p);
-      const rg = ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,8);
-      rg.addColorStop(0,"rgba(94,234,212,1)"); rg.addColorStop(1,"transparent");
-      ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(p.x,p.y,8,0,7); ctx.fill();
-      ctx.fillStyle="#fff"; ctx.beginPath(); ctx.arc(p.x,p.y,2,0,7); ctx.fill();
+
+    for (const e of electrons.current) {
+      const pt = posAt(e * perim);
+      ctx.fillStyle = C.blue;
+      ctx.strokeStyle = C.ink; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
-    // resistor glow scales with power
-    const glow = Math.min(P/40, 1);
-    if (glow > 0.05) {
-      const rg = ctx.createRadialGradient(rx,by,0,rx,by,80);
-      rg.addColorStop(0,`rgba(251,113,133,${glow*0.6})`);
-      rg.addColorStop(1,"transparent");
-      ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(rx,by,80,0,7); ctx.fill();
-    }
+    // ammeter (top right)
+    const ay = y1, ax = (rx2 + x2) / 2;
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(ax, ay, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    label(ctx, "A", ax, ay + 4, { size: 12, bold: true, align: "center" });
+    label(ctx, `${I.toFixed(2)} А`, ax, ay - 26, { size: 11, bold: true, align: "center", color: C.red });
 
-    // HUD
-    ctx.fillStyle="rgba(13,17,28,0.7)"; ctx.fillRect(14,14,240,80);
-    ctx.strokeStyle="rgba(94,234,212,0.3)"; ctx.strokeRect(14,14,240,80);
-    ctx.fillStyle="#5eead4"; ctx.font="12px monospace";
-    ctx.fillText(`I = U/R = ${I.toFixed(2)} А`, 22, 36);
-    ctx.fillStyle="#fbbf24";
-    ctx.fillText(`P = UI = ${P.toFixed(2)} Вт`, 22, 54);
-    ctx.fillStyle="#fb7185";
-    ctx.fillText(`Q = I²R (тепло на R)`, 22, 72);
-    ctx.fillStyle="rgba(94,234,212,0.5)"; ctx.font="10px monospace";
-    ctx.fillText(`напряжение растёт → ток растёт`, 22, 92);
-  }, [U, R, running]);
+    // voltmeter (parallel to resistor, drawn above)
+    const vx = (rx1 + rx2) / 2;
+    const vy = y1 - 70;
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = C.ink;
+    ctx.beginPath(); ctx.arc(vx, vy, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    label(ctx, "V", vx, vy + 4, { size: 12, bold: true, align: "center" });
+    label(ctx, `${p.U.toFixed(2)} В`, vx, vy - 26, { size: 11, bold: true, align: "center", color: C.blue });
+    // voltmeter leads
+    ctx.strokeStyle = C.inkSoft; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(rx1, y1); ctx.lineTo(rx1, vy); ctx.lineTo(vx - 18, vy);
+    ctx.moveTo(rx2, y1); ctx.lineTo(rx2, vy); ctx.lineTo(vx + 18, vy);
+    ctx.stroke(); ctx.setLineDash([]);
+
+    hud(ctx, 14, 14, [
+      `U = ${p.U.toFixed(2)} В`,
+      `R = ${p.R.toFixed(2)} Ом`,
+      `I = U/R = ${I.toFixed(3)} А`,
+      `P = U·I = ${P.toFixed(2)} Вт`,
+      P > 30 ? "⚠ резистор нагревается" : "",
+    ].filter(Boolean));
+  });
 
   return (
-    <SimShell title="Закон Ома" subtitle="I = U/R · поток электронов по цепи"
-      controls={<>
-        <div className="flex gap-2">
-          <button className="btn btn-primary flex-1" onClick={()=>setRunning(r=>!r)}>{running?"Пауза":"Пуск"}</button>
-        </div>
-        <Slider label="Напряжение U" value={U} min={0.5} max={30} step={0.1} unit=" В" onChange={setU}/>
-        <Slider label="Сопротивление R" value={R} min={0.5} max={30} step={0.1} unit=" Ω" onChange={setR}/>
-      </>}
+    <SimShell
+      title="Закон Ома"
+      subtitle="Простая цепь — напряжение, ток, сопротивление"
+      controls={
+        <>
+          <button className="btn btn-primary w-full" onClick={() => setRunning(r => !r)}>{running ? "Пауза" : "Пуск"}</button>
+          <Slider label="Напряжение U" value={U} min={0} max={30} step={0.5} unit=" В" onChange={setU} />
+          <Slider label="Сопротивление R" value={R} min={0.5} max={30} step={0.1} unit=" Ом" onChange={setR} />
+        </>
+      }
       formulas={<>
         <div>I = U / R</div>
-        <div>P = U · I = I² · R</div>
+        <div>P = U · I = I²R = U²/R</div>
       </>}
-      description="Увеличь U — электроны побегут быстрее. Увеличь R — поток замедлится, резистор нагреется (свечение)."
+      description="Скорость синих точек (электронов) ∝ ток. При большой мощности резистор начинает «нагреваться» — меняет цвет."
     >
       <canvas ref={ref} className="w-full h-full block" />
     </SimShell>

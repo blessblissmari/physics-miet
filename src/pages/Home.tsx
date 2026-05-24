@@ -8,7 +8,7 @@ export default function Home() {
     <div className="p-8 max-w-[1400px] mx-auto">
       <header className="mb-10">
         <div className="flex items-center gap-3 mb-4">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-teal-400 to-sky-500 grid place-items-center font-bold text-zinc-900 text-xl">φ</div>
+          <div className="w-12 h-12 rounded-md bg-[var(--color-accent)] grid place-items-center font-bold text-white text-xl">φ</div>
           <div>
             <h1 className="text-3xl font-bold tracking-tight">physics-miet</h1>
             <div className="text-sm text-[var(--color-muted)]">живые стенды по физике · современная графика · честные модели</div>

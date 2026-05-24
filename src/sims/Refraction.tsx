@@ -1,6 +1,8 @@
 import { useState } from "react";
 import SimShell, { Slider, Toggle } from "../components/SimShell";
 import { useCanvas } from "../hooks/useAnimationFrame";
+import { C, clear, label, hud, arrow } from "../lib/draw";
+import { useRef } from "react";
 
 export default function Refraction() {
   const [n1, setN1] = useState(1.0);
@@ -8,120 +10,130 @@ export default function Refraction() {
   const [theta1, setTheta1] = useState(35);
   const [showWaves, setShowWaves] = useState(true);
 
+  const params = useRef({ n1, n2, theta1, showWaves });
+  params.current = { n1, n2, theta1, showWaves };
+
   const ref = useCanvas((ctx, w, h, _dt, t) => {
-    ctx.fillStyle="#06080e"; ctx.fillRect(0,0,w,h);
+    const p = params.current;
+    clear(ctx, w, h);
 
-    const surfaceY = h/2;
-    // media
-    const top = ctx.createLinearGradient(0,0,0,surfaceY);
-    top.addColorStop(0,`rgba(120,180,255,${n1*0.04})`); top.addColorStop(1,`rgba(120,180,255,${n1*0.08})`);
-    ctx.fillStyle=top; ctx.fillRect(0,0,w,surfaceY);
-    const bot = ctx.createLinearGradient(0,surfaceY,0,h);
-    bot.addColorStop(0, `rgba(56,189,248,${0.1+n2*0.08})`);
-    bot.addColorStop(1, `rgba(14,116,144,${0.2+n2*0.08})`);
-    ctx.fillStyle=bot; ctx.fillRect(0,surfaceY,w,h-surfaceY);
-    // interface
-    ctx.strokeStyle="#5eead4"; ctx.lineWidth=2;
-    ctx.beginPath(); ctx.moveTo(0,surfaceY); ctx.lineTo(w,surfaceY); ctx.stroke();
-    // normal
-    ctx.strokeStyle="rgba(255,255,255,0.25)"; ctx.setLineDash([4,4]); ctx.lineWidth=1;
-    ctx.beginPath(); ctx.moveTo(w/2, 30); ctx.lineTo(w/2, h-30); ctx.stroke(); ctx.setLineDash([]);
+    const surfaceY = h / 2;
+    // upper medium
+    ctx.fillStyle = "#f4f8ff";
+    ctx.fillRect(0, 0, w, surfaceY);
+    // lower medium
+    ctx.fillStyle = "#dfecf6";
+    ctx.fillRect(0, surfaceY, w, h - surfaceY);
 
-    const t1r = theta1*Math.PI/180;
-    const sin2 = n1/n2*Math.sin(t1r);
-    const tir = Math.abs(sin2) > 1;
-    const t2r = tir ? 0 : Math.asin(sin2);
-    const cx = w/2;
-    const L = Math.min(w, h)*0.45;
+    // surface line
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(0, surfaceY); ctx.lineTo(w, surfaceY); ctx.stroke();
 
-    // incident ray
-    const ix = cx - Math.sin(t1r)*L;
-    const iy = surfaceY - Math.cos(t1r)*L;
-    drawRay(ctx, ix, iy, cx, surfaceY, "#fbbf24", 3, showWaves ? t : 0, n1);
+    const cx = w / 2;
+    const a1 = (p.theta1 * Math.PI) / 180;
+    // Snell: n1 sin a1 = n2 sin a2
+    const sinA2 = (p.n1 * Math.sin(a1)) / p.n2;
+    const tir = Math.abs(sinA2) > 1;
+    const a2 = tir ? 0 : Math.asin(sinA2);
+
+    const L = Math.min(w, h) * 0.42;
+
+    // normal (vertical dashed)
+    ctx.strokeStyle = C.inkSoft; ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(cx, 30); ctx.lineTo(cx, h - 30); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // incident ray (from upper-left to surface)
+    const ix = cx - L * Math.sin(a1);
+    const iy = surfaceY - L * Math.cos(a1);
+    arrow(ctx, ix, iy, cx, surfaceY, C.red, 2, 10);
+    label(ctx, "падающий", ix - 4, iy - 6, { size: 11, color: C.red, align: "right" });
+
     // reflected ray
-    const rx = cx + Math.sin(t1r)*L;
-    const ry = surfaceY - Math.cos(t1r)*L;
-    drawRay(ctx, cx, surfaceY, rx, ry, "rgba(251,191,36,0.5)", 2, 0, n1);
-    // refracted or TIR
+    const rx = cx + L * Math.sin(a1);
+    const ry = surfaceY - L * Math.cos(a1);
+    arrow(ctx, cx, surfaceY, rx, ry, C.orange, 1.5, 9);
+    label(ctx, "отражённый", rx + 6, ry, { size: 11, color: C.orange });
+
+    // refracted (or fully reflected if TIR)
     if (!tir) {
-      const tx = cx + Math.sin(t2r)*L;
-      const ty = surfaceY + Math.cos(t2r)*L;
-      drawRay(ctx, cx, surfaceY, tx, ty, "#5eead4", 3, showWaves ? t : 0, n2);
+      const tx = cx + L * Math.sin(a2);
+      const ty = surfaceY + L * Math.cos(a2);
+      arrow(ctx, cx, surfaceY, tx, ty, C.blue, 2, 10);
+      label(ctx, "преломлённый", tx + 6, ty, { size: 11, color: C.blue });
     } else {
-      // Total internal reflection: only reflected
-      ctx.fillStyle="#fb7185"; ctx.font="12px monospace";
-      ctx.fillText("полное внутреннее отражение", w-260, h-30);
+      label(ctx, "ПОЛНОЕ ВНУТРЕННЕЕ ОТРАЖЕНИЕ", cx + 60, surfaceY + 24, { size: 12, color: C.red, bold: true });
     }
 
     // angle arcs
-    drawArc(ctx, cx, surfaceY, 60, -Math.PI/2-t1r, -Math.PI/2, "#fbbf24", `θ₁=${theta1.toFixed(0)}°`);
-    drawArc(ctx, cx, surfaceY, 60, -Math.PI/2, -Math.PI/2+t1r, "rgba(251,191,36,0.5)");
-    if (!tir) drawArc(ctx, cx, surfaceY, 60, Math.PI/2-t2r, Math.PI/2, "#5eead4", `θ₂=${(t2r*180/Math.PI).toFixed(1)}°`);
+    ctx.strokeStyle = C.red; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(cx, surfaceY, 40, -Math.PI / 2 - a1, -Math.PI / 2); ctx.stroke();
+    label(ctx, `α₁ = ${p.theta1.toFixed(1)}°`, cx - 60, surfaceY - 24, { size: 11, color: C.red, align: "right" });
+    if (!tir) {
+      ctx.strokeStyle = C.blue;
+      ctx.beginPath(); ctx.arc(cx, surfaceY, 40, Math.PI / 2, Math.PI / 2 + a2); ctx.stroke();
+      label(ctx, `α₂ = ${(a2 * 180 / Math.PI).toFixed(1)}°`, cx + 50, surfaceY + 36, { size: 11, color: C.blue });
+    }
 
-    // labels
-    ctx.fillStyle="#5eead4"; ctx.font="12px monospace";
-    ctx.fillText(`n₁ = ${n1.toFixed(2)}`, 20, surfaceY-20);
-    ctx.fillText(`n₂ = ${n2.toFixed(2)}`, 20, surfaceY+30);
+    // wavefronts (perpendicular to rays, moving)
+    if (p.showWaves) {
+      const drawWaves = (origin: { x: number; y: number }, dir: { x: number; y: number }, color: string, n: number) => {
+        const lambda = 28 / n;
+        const perp = { x: -dir.y, y: dir.x };
+        ctx.strokeStyle = color; ctx.lineWidth = 1;
+        for (let k = 0; k < 12; k++) {
+          const phase = ((t * 0.4 * 60) % 1 + k) * lambda;
+          const cx2 = origin.x + dir.x * phase;
+          const cy2 = origin.y + dir.y * phase;
+          ctx.beginPath();
+          ctx.moveTo(cx2 - perp.x * 22, cy2 - perp.y * 22);
+          ctx.lineTo(cx2 + perp.x * 22, cy2 + perp.y * 22);
+          ctx.stroke();
+        }
+      };
+      // incident: direction from (ix,iy) to (cx,surfaceY) — toward surface
+      const di = { x: Math.sin(a1), y: Math.cos(a1) };
+      drawWaves({ x: ix, y: iy }, di, "rgba(210,58,58,0.45)", p.n1);
+      if (!tir) {
+        const dr = { x: Math.sin(a2), y: Math.cos(a2) };
+        drawWaves({ x: cx, y: surfaceY }, dr, "rgba(44,111,176,0.45)", p.n2);
+      }
+    }
 
-    // HUD
-    const thetaC = n1>n2 ? Math.asin(n2/n1)*180/Math.PI : 0;
-    ctx.fillStyle="rgba(13,17,28,0.7)"; ctx.fillRect(w-240,14,226,72);
-    ctx.strokeStyle="rgba(94,234,212,0.3)"; ctx.strokeRect(w-240,14,226,72);
-    ctx.fillStyle="#5eead4"; ctx.font="11px monospace";
-    ctx.fillText(`n₁ sin θ₁ = n₂ sin θ₂`, w-230, 34);
-    ctx.fillText(`v = c/n: v₁=${(3e8/n1/1e8).toFixed(2)}·10⁸ м/с`, w-230, 52);
-    if (n1>n2) ctx.fillText(`θ_крит = ${thetaC.toFixed(1)}°`, w-230, 70);
-  }, [n1, n2, theta1, showWaves]);
+    // labels for media
+    label(ctx, `среда 1   n₁ = ${p.n1.toFixed(2)}`, 14, 24, { size: 12, bold: true });
+    label(ctx, `среда 2   n₂ = ${p.n2.toFixed(2)}`, 14, surfaceY + 22, { size: 12, bold: true });
+
+    const critical = p.n1 > p.n2 ? Math.asin(p.n2 / p.n1) * 180 / Math.PI : 90;
+    hud(ctx, w - 220, 14, [
+      `n₁·sin α₁ = ${(p.n1 * Math.sin(a1)).toFixed(3)}`,
+      tir ? "α₁ > α_крит → ПВО" : `n₂·sin α₂ = ${(p.n2 * Math.sin(a2)).toFixed(3)}`,
+      `α_крит = ${critical.toFixed(1)}°`,
+      `v₁/v₂ = n₂/n₁ = ${(p.n2 / p.n1).toFixed(3)}`,
+    ]);
+  });
 
   return (
-    <SimShell title="Преломление света" subtitle="Закон Снеллиуса · полное внутреннее отражение"
-      controls={<>
-        <Slider label="n₁ (среда 1)" value={n1} min={1.0} max={2.5} step={0.01} onChange={setN1}/>
-        <Slider label="n₂ (среда 2)" value={n2} min={1.0} max={2.5} step={0.01} onChange={setN2}/>
-        <Slider label="Угол падения θ₁" value={theta1} min={0} max={89} step={1} unit="°" onChange={setTheta1}/>
-        <Toggle label="Волновой фронт" value={showWaves} onChange={setShowWaves}/>
-        <div className="grid grid-cols-2 gap-2 text-xs text-[var(--color-muted)]">
-          <button className="btn" onClick={()=>{setN1(1);setN2(1.33);}}>воздух→вода</button>
-          <button className="btn" onClick={()=>{setN1(1);setN2(1.5);}}>воздух→стекло</button>
-          <button className="btn" onClick={()=>{setN1(1.5);setN2(1);}}>стекло→воздух</button>
-          <button className="btn" onClick={()=>{setN1(1);setN2(2.42);}}>воздух→алмаз</button>
-        </div>
-      </>}
+    <SimShell
+      title="Преломление света"
+      subtitle="Закон Снелла и полное внутреннее отражение"
+      controls={
+        <>
+          <Slider label="n₁ (верхняя среда)" value={n1} min={1} max={2.5} step={0.01} onChange={setN1} />
+          <Slider label="n₂ (нижняя среда)" value={n2} min={1} max={2.5} step={0.01} onChange={setN2} />
+          <Slider label="Угол падения α₁" value={theta1} min={0} max={89} step={0.5} unit="°" onChange={setTheta1} />
+          <Toggle label="Показывать волновые фронты" value={showWaves} onChange={setShowWaves} />
+        </>
+      }
       formulas={<>
-        <div>n₁·sin θ₁ = n₂·sin θ₂</div>
-        <div>θ_крит = arcsin(n₂/n₁), при n₁ &gt; n₂</div>
+        <div>n₁ sin α₁ = n₂ sin α₂</div>
+        <div>α_крит = arcsin(n₂/n₁)</div>
+        <div>v = c/n</div>
       </>}
-      description="Луч ломается к нормали в более плотной среде. При обратном переходе и больших углах — полное отражение."
+      description="Установи n₁ &gt; n₂ (стекло→воздух) и крути угол — увидишь, как при α &gt; α_крит луч полностью отражается."
     >
       <canvas ref={ref} className="w-full h-full block" />
     </SimShell>
   );
-}
-
-function drawRay(ctx:CanvasRenderingContext2D, x1:number,y1:number,x2:number,y2:number,color:string,thick:number, t:number, n:number){
-  ctx.strokeStyle=color; ctx.lineWidth=thick;
-  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
-  if (t>0) {
-    // wavefront markers perpendicular to ray
-    const dx = x2-x1, dy = y2-y1; const L = Math.hypot(dx,dy);
-    const ux = dx/L, uy = dy/L; const nx = -uy, ny = ux;
-    const spacing = 30/n;
-    const offset = (t*60) % spacing;
-    ctx.strokeStyle = color; ctx.globalAlpha = 0.5;
-    for (let s = offset; s < L; s += spacing){
-      const px = x1 + ux*s, py = y1+uy*s;
-      ctx.beginPath();
-      ctx.moveTo(px+nx*8, py+ny*8); ctx.lineTo(px-nx*8, py-ny*8); ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-  }
-}
-function drawArc(ctx:CanvasRenderingContext2D, x:number,y:number,r:number,a1:number,a2:number,color:string,label?:string){
-  ctx.strokeStyle=color; ctx.lineWidth=1.5;
-  ctx.beginPath(); ctx.arc(x,y,r,a1,a2); ctx.stroke();
-  if (label){
-    const ma = (a1+a2)/2;
-    ctx.fillStyle=color; ctx.font="11px monospace";
-    ctx.fillText(label, x+Math.cos(ma)*(r+8), y+Math.sin(ma)*(r+8));
-  }
 }

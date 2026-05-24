@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import SimShell, { Slider, Toggle } from "../components/SimShell";
 import { useCanvas } from "../hooks/useAnimationFrame";
+import { C, clear, grid, arrow, ball, pivot, label, hud } from "../lib/draw";
 
 export default function CircularMotion() {
   const [R, setR] = useState(2);
@@ -8,124 +9,117 @@ export default function CircularMotion() {
   const [m, setM] = useState(1);
   const [released, setReleased] = useState(false);
   const [showVecs, setShowVecs] = useState(true);
-  const state = useRef({ theta: 0, x: 0, y: 0, vx: 0, vy: 0, trail: [] as {x:number;y:number}[] });
 
-  const reset = () => { state.current = { theta: 0, x: 0, y: 0, vx: 0, vy: 0, trail: [] }; setReleased(false); };
+  const params = useRef({ R, omega, m, released, showVecs });
+  params.current = { R, omega, m, released, showVecs };
+
+  const state = useRef({ theta: 0, x: 0, y: 0, vx: 0, vy: 0, trail: [] as { x: number; y: number }[] });
+
+  const reset = () => {
+    setReleased(false);
+    state.current = { theta: 0, x: 0, y: 0, vx: 0, vy: 0, trail: [] };
+  };
 
   const ref = useCanvas((ctx, w, h, dt) => {
-    ctx.fillStyle="#06080e"; ctx.fillRect(0,0,w,h);
-    // grid
-    ctx.strokeStyle="rgba(94,234,212,0.05)";
-    for (let i=0;i<w;i+=40){ ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,h); ctx.stroke(); }
-    for (let j=0;j<h;j+=40){ ctx.beginPath(); ctx.moveTo(0,j); ctx.lineTo(w,j); ctx.stroke(); }
+    const p = params.current;
+    clear(ctx, w, h);
+    grid(ctx, w, h, 40);
 
-    const cx = w/2, cy = h/2;
-    const scale = Math.min(w,h)*0.32 / R;
+    const cx = w / 2, cy = h / 2;
+    const scale = Math.min(w, h) * 0.18;
+    const Rp = p.R * scale;
 
-    if (!released) {
-      state.current.theta += omega*dt;
-      state.current.x = R*Math.cos(state.current.theta);
-      state.current.y = R*Math.sin(state.current.theta);
-      state.current.vx = -R*omega*Math.sin(state.current.theta);
-      state.current.vy = R*omega*Math.cos(state.current.theta);
+    if (!p.released) {
+      state.current.theta += p.omega * dt;
+      const x = p.R * Math.cos(state.current.theta);
+      const y = p.R * Math.sin(state.current.theta);
+      state.current.vx = -p.omega * p.R * Math.sin(state.current.theta);
+      state.current.vy = p.omega * p.R * Math.cos(state.current.theta);
+      state.current.x = x; state.current.y = y;
     } else {
-      state.current.x += state.current.vx*dt;
-      state.current.y += state.current.vy*dt;
+      state.current.x += state.current.vx * dt;
+      state.current.y += state.current.vy * dt;
+      state.current.trail.push({ x: state.current.x, y: state.current.y });
+      if (state.current.trail.length > 200) state.current.trail.shift();
     }
 
     // circle path
-    ctx.strokeStyle="rgba(94,234,212,0.4)"; ctx.setLineDash([4,4]); ctx.lineWidth=1;
-    ctx.beginPath(); ctx.arc(cx,cy,R*scale,0,7); ctx.stroke(); ctx.setLineDash([]);
-    // center
-    ctx.fillStyle="#5eead4"; ctx.beginPath(); ctx.arc(cx,cy,4,0,7); ctx.fill();
+    ctx.strokeStyle = C.gridStrong; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(cx, cy, Rp, 0, Math.PI * 2); ctx.stroke();
 
-    state.current.trail.push({x:state.current.x, y:state.current.y});
-    if (state.current.trail.length > 150) state.current.trail.shift();
-    // trail
-    ctx.beginPath();
-    for (let i=0;i<state.current.trail.length;i++){
-      const p = state.current.trail[i];
-      const px = cx + p.x*scale, py = cy + p.y*scale;
-      ctx.strokeStyle = `rgba(251,191,36,${i/state.current.trail.length*0.5})`;
-      if (i===0) ctx.moveTo(px,py);
-      else { ctx.lineTo(px,py); ctx.stroke(); ctx.beginPath(); ctx.moveTo(px,py); }
+    pivot(ctx, cx, cy, 4);
+
+    const bx = cx + state.current.x * scale;
+    const by = cy - state.current.y * scale;
+
+    // string/rod
+    if (!p.released) {
+      ctx.strokeStyle = C.rope; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(bx, by); ctx.stroke();
     }
 
-    const bx = cx + state.current.x*scale, by = cy + state.current.y*scale;
-    // rope / radius (only when not released)
-    if (!released) {
-      ctx.strokeStyle="#5eead4"; ctx.lineWidth=2;
-      ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(bx,by); ctx.stroke();
+    // trail when released
+    if (p.released && state.current.trail.length > 1) {
+      ctx.strokeStyle = C.red; ctx.lineWidth = 1.6; ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      state.current.trail.forEach((pt, i) => {
+        const xx = cx + pt.x * scale, yy = cy - pt.y * scale;
+        if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+      });
+      ctx.stroke(); ctx.setLineDash([]);
     }
 
-    // vectors
-    if (showVecs) {
-      const vS = 20;
-      // velocity (tangent)
-      arrow(ctx, bx, by, bx + state.current.vx*vS, by + state.current.vy*vS, "#5eead4", "v");
-      // centripetal acceleration (toward center) only when on rope
-      if (!released) {
-        const ax = -omega*omega*state.current.x*scale*0.04;
-        const ay = -omega*omega*state.current.y*scale*0.04;
-        arrow(ctx, bx, by, bx + ax*8, by + ay*8, "#fb7185", "aц");
+    if (p.showVecs) {
+      // velocity
+      arrow(ctx, bx, by, bx + state.current.vx * 25, by - state.current.vy * 25, C.blue, 1.8);
+      label(ctx, "v", bx + state.current.vx * 25 + 6, by - state.current.vy * 25, { size: 11, color: C.blue });
+      // centripetal acceleration (only if not released)
+      if (!p.released) {
+        const ax = -p.omega * p.omega * state.current.x;
+        const ay = -p.omega * p.omega * state.current.y;
+        arrow(ctx, bx, by, bx + ax * 18, by - ay * 18, C.orange, 1.8);
+        label(ctx, "a_ц", bx + ax * 18 + 6, by - ay * 18, { size: 11, color: C.orange });
       }
     }
 
-    // ball
-    const rg = ctx.createRadialGradient(bx,by,0,bx,by,28);
-    rg.addColorStop(0,"rgba(251,191,36,0.6)"); rg.addColorStop(1,"transparent");
-    ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(bx,by,28,0,7); ctx.fill();
-    const g2 = ctx.createRadialGradient(bx-4,by-4,1,bx,by,12);
-    g2.addColorStop(0,"#fde68a"); g2.addColorStop(1,"#f59e0b");
-    ctx.fillStyle=g2; ctx.beginPath(); ctx.arc(bx,by,12,0,7); ctx.fill();
+    ball(ctx, bx, by, 12, C.red);
 
-    // HUD
     const v = Math.hypot(state.current.vx, state.current.vy);
-    const aC = omega*omega*R;
-    const Fc = m*aC;
-    ctx.fillStyle="rgba(13,17,28,0.7)"; ctx.fillRect(14,14,240,80);
-    ctx.strokeStyle="rgba(94,234,212,0.3)"; ctx.strokeRect(14,14,240,80);
-    ctx.fillStyle="#5eead4"; ctx.font="11px monospace";
-    ctx.fillText(`v = ωR = ${v.toFixed(2)} м/с`, 22, 34);
-    ctx.fillText(`aц = ω²R = ${aC.toFixed(2)} м/с²`, 22, 52);
-    ctx.fillText(`Fц = maц = ${Fc.toFixed(2)} Н`, 22, 70);
-    ctx.fillStyle = released ? "#fb7185" : "#5eead4";
-    ctx.fillText(released ? "верёвка лопнула → инерция" : "связь натянута", 22, 88);
-  }, [R, omega, m, released, showVecs]);
+    const ac = p.omega * p.omega * p.R;
+    const Fc = p.m * ac;
+    hud(ctx, 14, 14, [
+      `R = ${p.R.toFixed(2)} м`,
+      `ω = ${p.omega.toFixed(2)} рад/с`,
+      `v = ωR = ${v.toFixed(2)} м/с`,
+      `a_ц = ω²R = ${ac.toFixed(2)} м/с²`,
+      `F_ц = ${Fc.toFixed(2)} Н`,
+    ]);
+  });
 
   return (
-    <SimShell title="Движение по окружности" subtitle="Центростремительная сила и инерция"
-      controls={<>
-        <div className="flex gap-2">
-          <button className="btn btn-primary flex-1" onClick={()=>setReleased(r=>!r)}>{released?"Натянуть":"Отпустить"}</button>
-          <button className="btn" onClick={reset}>Сброс</button>
-        </div>
-        <Slider label="Радиус R" value={R} min={0.5} max={4} step={0.1} unit=" м" onChange={setR}/>
-        <Slider label="Угловая скорость ω" value={omega} min={0.2} max={6} step={0.1} unit=" рад/с" onChange={setOmega}/>
-        <Slider label="Масса m" value={m} min={0.1} max={5} step={0.1} unit=" кг" onChange={setM}/>
-        <Toggle label="Векторы v, aц" value={showVecs} onChange={setShowVecs}/>
-      </>}
+    <SimShell
+      title="Движение по окружности"
+      subtitle="Центростремительное ускорение и отпуск нити"
+      controls={
+        <>
+          <div className="flex gap-2">
+            <button className="btn btn-primary flex-1" onClick={() => setReleased(true)}>Отпустить</button>
+            <button className="btn" onClick={reset}>Сброс</button>
+          </div>
+          <Slider label="Радиус R" value={R} min={0.5} max={3} step={0.05} unit=" м" onChange={setR} />
+          <Slider label="Угловая скорость ω" value={omega} min={0.5} max={6} step={0.1} unit=" рад/с" onChange={setOmega} />
+          <Slider label="Масса m" value={m} min={0.1} max={5} step={0.1} unit=" кг" onChange={setM} />
+          <Toggle label="Векторы v и a" value={showVecs} onChange={setShowVecs} />
+        </>
+      }
       formulas={<>
-        <div>aц = ω²R = v²/R</div>
-        <div>Fц = maц</div>
+        <div>v = ωR</div>
+        <div>a_ц = ω²R = v²/R</div>
+        <div>F_ц = m·a_ц</div>
       </>}
-      description="Отпусти верёвку — увидишь: тело летит по касательной, а не по радиусу. Центростремительной силы больше нет."
+      description="Отпусти — нить «обрывается», тело улетает по касательной (1-й закон Ньютона)."
     >
       <canvas ref={ref} className="w-full h-full block" />
     </SimShell>
   );
-}
-
-function arrow(ctx:CanvasRenderingContext2D, x1:number,y1:number,x2:number,y2:number,color:string,label:string){
-  ctx.strokeStyle=color; ctx.lineWidth=2;
-  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
-  const a=Math.atan2(y2-y1,x2-x1);
-  ctx.fillStyle=color;
-  ctx.beginPath();
-  ctx.moveTo(x2,y2);
-  ctx.lineTo(x2-8*Math.cos(a-0.4), y2-8*Math.sin(a-0.4));
-  ctx.lineTo(x2-8*Math.cos(a+0.4), y2-8*Math.sin(a+0.4));
-  ctx.closePath(); ctx.fill();
-  ctx.font="11px monospace";
-  ctx.fillText(label, x2+6, y2+4);
 }
